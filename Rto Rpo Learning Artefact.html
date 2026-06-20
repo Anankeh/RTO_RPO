@@ -1,0 +1,483 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RTO vs RPO: recovery targets in action</title>
+<!-- Original brand-free learning artifact. Generic, illustrative figures only. -->
+<style>
+  :root{
+    --paper:#FFFFFF; --soft:#F6F8FC; --ink:#0F172A; --muted:#586073; --line:#E6EAF2;
+    --signal:#2563EB; --signal-tint:#EEF3FE;
+    --rpo:#2563EB; --rpo-tint:#EAF1FE; --rpo-ink:#1E3A8A;
+    --rto:#E0542B; --rto-tint:#FCEDE7; --rto-ink:#9A3412;
+    --safe:#047857; --safe-tint:#E6F3EC;
+    --gold:#B7791F; --gold-tint:#FBF1DD;
+    --crit:#C0322B; --crit-tint:#FBEAE8;
+    --violet:#7C3AED;
+    --display:Georgia,"Times New Roman",serif;
+    --sans:system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif;
+    --mono:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,"Liberation Mono",monospace;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%}
+  body{background:var(--paper);color:var(--ink);font-family:var(--sans);line-height:1.55;
+    -webkit-font-smoothing:antialiased;overflow:hidden}
+  .ic{fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+
+  .progress{position:fixed;top:0;left:0;right:0;height:4px;background:var(--line);z-index:60}
+  .progress span{display:block;height:100%;width:33.33%;background:linear-gradient(90deg,var(--rpo),var(--violet),var(--safe));transition:width .35s ease}
+
+  .wrapper{display:grid;grid-template-columns:280px minmax(0,1fr);height:100vh}
+
+  /* ===== sidebar ===== */
+  .sidebar{position:relative;height:100vh;padding:30px 22px 22px;border-right:1px solid var(--line);
+    background:rgba(255,255,255,.82);backdrop-filter:blur(18px);z-index:10;
+    display:flex;flex-direction:column}
+  .brand{display:inline-flex;align-items:center;gap:11px;margin-bottom:34px}
+  .brand span{display:block;font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}
+  .brand strong{display:block;font-family:var(--display);font-weight:600;font-size:15px;line-height:1.08}
+  .nav-title{font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);margin-bottom:12px}
+  .nav a{display:flex;align-items:center;gap:12px;padding:12px 13px;margin:5px 0;border-radius:14px;text-decoration:none;color:var(--ink);font-size:14px;font-weight:500;transition:background .2s,transform .2s;cursor:pointer}
+  .nav a:hover,.nav a.active{background:var(--signal-tint);transform:translateX(3px)}
+  .nav .dot{width:11px;height:11px;border-radius:50%;flex:none}
+  .nav a:nth-child(1) .dot{background:var(--rpo)}
+  .nav a:nth-child(2) .dot{background:var(--violet)}
+  .nav a:nth-child(3) .dot{background:var(--safe)}
+  .nav b{font-weight:600;display:block}
+  .nav small{display:block;font-family:var(--mono);font-size:10px;color:var(--muted);letter-spacing:.05em;margin-top:2px}
+
+  .side-foot{margin-top:auto;padding-top:16px;border-top:1px solid var(--line)}
+  .side-foot .note{font-family:var(--mono);font-size:10px;line-height:1.6;color:var(--muted);margin-bottom:10px}
+  .side-foot .sign{font-size:12.5px;color:var(--ink);line-height:1.5}
+  .side-foot .sign strong{font-family:var(--display);font-weight:600}
+  .side-foot .sign a{color:var(--signal);text-decoration:none;border-bottom:1px solid transparent;transition:border-color .2s}
+  .side-foot .sign a:hover{border-color:var(--signal)}
+
+  /* ===== main : one section per screen ===== */
+  main{position:relative;height:100vh;overflow:hidden;min-width:0}
+  .frame{display:none;height:100%;flex-direction:column;justify-content:safe center;overflow:auto;
+    padding:clamp(20px,3.2vh,40px) clamp(26px,5vw,72px) clamp(58px,8vh,70px)}
+  .frame.active{display:flex;animation:fadeIn .45s ease both}
+  @keyframes fadeIn{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
+  @media (prefers-reduced-motion: reduce){.frame.active{animation:none}}
+  .frame::-webkit-scrollbar{width:8px}
+  .frame::-webkit-scrollbar-thumb{background:#D7DCE7;border-radius:8px}
+  .finner{width:100%;max-width:1040px;margin:0 auto}
+
+  .reveal{opacity:1;transform:none}
+  .eyebrow{font-family:var(--mono);font-size:12px;letter-spacing:.16em;text-transform:uppercase;color:var(--muted);margin-bottom:11px}
+  h1{font-family:var(--display);font-weight:500;letter-spacing:-.02em;line-height:1.08;font-size:clamp(20px,2vw,27px);max-width:22ch;margin-bottom:11px}
+  .lead{font-size:clamp(15px,1.5vw,18px);color:var(--muted);max-width:58ch;line-height:1.45}
+  .lead b{color:var(--ink);font-weight:600}
+
+  /* two-block contrast */
+  .contrast{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-top:22px}
+  @media(max-width:760px){.contrast{grid-template-columns:1fr}}
+  .block{border-radius:20px;padding:22px 24px;border:1px solid var(--line)}
+  .block.rpo{background:var(--rpo-tint)} .block.rto{background:var(--rto-tint)}
+  .block .top{height:6px;border-radius:6px;width:56px;margin-bottom:14px}
+  .block.rpo .top{background:var(--rpo)} .block.rto .top{background:var(--rto)}
+  .block .hd{display:flex;align-items:center;gap:12px;margin-bottom:4px}
+  .block .hd svg{width:26px;height:26px}
+  .block.rpo .hd svg{color:var(--rpo)} .block.rto .hd svg{color:var(--rto)}
+  .block .code{font-family:var(--mono);font-weight:500;font-size:25px;letter-spacing:-.02em}
+  .block.rpo .code{color:var(--rpo-ink)} .block.rto .code{color:var(--rto-ink)}
+  .block .full{font-size:13px;color:var(--muted);margin-bottom:13px}
+  .block .q{font-family:var(--display);font-weight:500;font-size:clamp(17px,1.8vw,20px);line-height:1.2;color:var(--ink);margin-bottom:14px;min-height:2.4em}
+  .rowline{display:flex;gap:12px;padding:8px 0;border-top:1px solid rgba(15,23,42,.08);font-size:13px}
+  .rowline .lab{font-family:var(--mono);font-size:11px;letter-spacing:.05em;text-transform:uppercase;color:var(--muted);width:84px;flex:none;padding-top:2px}
+  .rowline .val{color:var(--ink);font-weight:500}
+  .pull{margin-top:20px;font-family:var(--display);font-style:italic;font-size:clamp(16px,1.7vw,20px);color:var(--ink);line-height:1.35}
+  .pull .a{color:var(--rpo);font-style:normal;font-weight:600} .pull .b{color:var(--rto);font-style:normal;font-weight:600}
+
+  /* example story */
+  .story{max-width:64ch;margin-top:18px}
+  .story p{font-size:15.5px;color:var(--ink);margin-bottom:9px;line-height:1.5}
+  .story .beat{font-family:var(--display);font-style:italic;color:var(--muted)}
+  .ex{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:18px}
+  @media(max-width:760px){.ex{grid-template-columns:1fr}}
+  .excard{background:var(--soft);border:1px solid var(--line);border-radius:16px;padding:18px 20px}
+  .excard .cap{display:flex;align-items:center;gap:9px;font-family:var(--mono);font-size:12px;letter-spacing:.07em;text-transform:uppercase;margin-bottom:10px}
+  .excard .cap svg{width:18px;height:18px}
+  .excard.rpo .cap{color:var(--rpo)} .excard.rto .cap{color:var(--rto)}
+  .excard .big{font-family:var(--display);font-weight:600;font-size:34px;letter-spacing:-.03em;line-height:1}
+  .excard.rpo .big{color:var(--rpo-ink)} .excard.rto .big{color:var(--rto-ink)}
+  .excard p{margin-top:8px;font-size:13.5px;color:var(--muted);line-height:1.45}
+  .extl{margin-top:16px;background:var(--soft);border:1px solid var(--line);border-radius:14px;padding:16px 22px}
+  .extl .mtl{display:flex;align-items:flex-start}
+  .node{font-family:var(--mono);font-size:12px;text-align:center;width:108px}
+  .node .d{width:13px;height:13px;border-radius:50%;background:#fff;border:3px solid var(--muted);margin:0 auto 7px}
+  .node .t{font-weight:500;color:var(--ink)} .node .s{color:var(--muted);font-size:11px}
+  .seg{flex:1;height:6px;border-radius:4px;margin:3px;align-self:flex-start;margin-top:3px}
+  .seg.rpo{background:var(--rpo)} .seg.rto{background:var(--rto)}
+  .exline{margin-top:16px;font-size:15px;color:var(--ink);line-height:1.45}
+
+  /* activity */
+  .scenario{display:flex;gap:12px;background:var(--signal-tint);border:1px solid #D5E1FB;border-radius:14px;padding:13px 16px;margin-top:18px;max-width:70ch}
+  .scenario svg{width:21px;height:21px;color:var(--signal);flex:none;margin-top:1px}
+  .scenario p{font-size:14px;color:var(--ink);line-height:1.45} .scenario b{font-weight:600}
+
+  .mission{background:var(--soft);border:1px solid var(--line);border-radius:18px;padding:20px 22px;margin-top:16px;max-width:980px}
+  @media(min-width:981px){
+    .mission{display:grid;grid-template-columns:1.05fr .95fr;gap:26px;align-items:start}
+    .m-result{border-left:1px solid var(--line);padding-left:26px;min-height:100%}
+  }
+  .label{font-family:var(--mono);font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);margin-bottom:9px}
+  .mchips{display:flex;gap:9px;flex-wrap:wrap}
+  .chip{font-size:14px;font-weight:600;color:var(--ink);background:#fff;border:1px solid var(--line);border-radius:999px;padding:9px 16px;cursor:pointer;transition:background .18s,border-color .18s,transform .18s}
+  .chip:hover{background:var(--signal-tint);border-color:var(--signal);transform:translateY(-1px)}
+  .chip.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+  .sl{margin-top:14px}
+  .sl .row{display:flex;justify-content:space-between;font-weight:600;margin-bottom:3px;font-size:14.5px}
+  .sl .row .out{font-family:var(--mono)}
+  .sl.rpo .out{color:var(--rpo)} .sl.rto .out{color:var(--rto)}
+  .sl .hint{font-size:12.5px;color:var(--muted);margin-bottom:3px}
+  input[type=range]{-webkit-appearance:none;appearance:none;width:100%;background:transparent;margin:3px 0;cursor:pointer}
+  input[type=range]::-webkit-slider-runnable-track{height:6px;border-radius:3px;background:var(--line)}
+  input[type=range]::-moz-range-track{height:6px;border-radius:3px;background:var(--line)}
+  input[type=range].rpo::-webkit-slider-thumb{-webkit-appearance:none;height:20px;width:20px;border-radius:50%;background:var(--rpo);border:3px solid #fff;box-shadow:0 1px 5px rgba(0,0,0,.25);margin-top:-7px;transition:transform .15s}
+  input[type=range].rto::-webkit-slider-thumb{-webkit-appearance:none;height:20px;width:20px;border-radius:50%;background:var(--rto);border:3px solid #fff;box-shadow:0 1px 5px rgba(0,0,0,.25);margin-top:-7px;transition:transform .15s}
+  input[type=range]:hover::-webkit-slider-thumb{transform:scale(1.12)}
+  input[type=range].rpo::-moz-range-thumb{height:18px;width:18px;border:3px solid #fff;border-radius:50%;background:var(--rpo)}
+  input[type=range].rto::-moz-range-thumb{height:18px;width:18px;border:3px solid #fff;border-radius:50%;background:var(--rto)}
+  .actions{display:flex;align-items:center;gap:14px;margin-top:18px;flex-wrap:wrap}
+  .btn{font-family:var(--sans);font-size:14.5px;font-weight:600;color:#fff;background:var(--signal);border:none;border-radius:11px;padding:11px 18px;cursor:pointer;transition:transform .15s,filter .15s,opacity .2s}
+  .btn:hover{transform:translateY(-1px);filter:brightness(1.07)} .btn:disabled{opacity:.4;cursor:default;transform:none;filter:none}
+  .btn.ghost{background:#fff;color:var(--ink);border:1px solid var(--line)}
+  .btn.ghost:hover{background:var(--signal-tint);border-color:var(--signal)}
+  button:focus-visible,a:focus-visible,input:focus-visible{outline:3px solid #93b0ef;outline-offset:2px;border-radius:8px}
+  .tries{font-family:var(--mono);font-size:13px;color:var(--muted)} .tries b{color:var(--ink)}
+
+  /* result column */
+  .r-head{font-family:var(--mono);font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);margin-bottom:10px}
+  .target{display:none;align-items:flex-start;gap:9px;margin-bottom:12px;font-size:13.5px;color:var(--muted);line-height:1.45}
+  .target.show{display:flex} .target svg{width:17px;height:17px;color:var(--signal);flex:none;margin-top:2px}
+  .result-empty{font-size:13.5px;color:var(--muted);font-style:italic;line-height:1.5}
+  .verdict{display:none;margin-top:4px;background:#fff;border:1px solid var(--line);border-left:5px solid var(--line);border-radius:0 14px 14px 0;padding:14px 18px}
+  .verdict.show{display:block;animation:fade .45s ease}
+  .verdict .st{font-family:var(--mono);font-size:12px;font-weight:500;letter-spacing:.08em;text-transform:uppercase;display:flex;align-items:center;gap:8px}
+  .verdict .st svg{width:16px;height:16px}
+  .verdict h3{font-family:var(--display);font-weight:500;font-size:19px;margin:6px 0 5px}
+  .verdict p{font-size:14px;color:var(--ink);line-height:1.5}
+  @keyframes fade{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+
+  /* pager (bottom-right) */
+  .pager{position:absolute;right:clamp(20px,4vw,44px);bottom:16px;display:flex;align-items:center;gap:12px;z-index:8}
+  .pager .count{font-family:var(--mono);font-size:12px;color:var(--muted);letter-spacing:.06em}
+  .pgbtn{font-family:var(--sans);font-size:13.5px;font-weight:600;color:var(--ink);background:#fff;border:1px solid var(--line);border-radius:10px;padding:8px 14px;cursor:pointer;transition:.15s;display:inline-flex;align-items:center;gap:6px}
+  .pgbtn:hover:not(:disabled){border-color:var(--signal);color:var(--signal);transform:translateY(-1px)}
+  .pgbtn:disabled{opacity:.4;cursor:default}
+  .pgbtn.primary{background:var(--signal);color:#fff;border-color:var(--signal)}
+  .pgbtn.primary:hover:not(:disabled){color:#fff;filter:brightness(1.08)}
+
+  /* ===== responsive : stack to a top strip, allow normal scroll ===== */
+  @media(max-width:860px){
+    html,body{height:auto}
+    body{overflow:auto}
+    .wrapper{grid-template-columns:1fr;height:auto}
+    .sidebar{position:sticky;top:0;height:auto;border-right:0;border-bottom:1px solid var(--line);
+      padding:8px 16px;flex-direction:row;align-items:center;gap:10px;flex-wrap:wrap}
+    .brand{margin-bottom:0}
+    .brand span{font-size:9px} .brand strong{font-size:13px}
+    .nav-title{display:none}
+    .nav{display:flex;gap:6px;justify-content:flex-end;flex:1}
+    .nav a{margin:0;flex:0 1 140px;justify-content:center;padding:8px 10px}
+    .nav small{display:none}
+    .side-foot{display:none}
+    main{height:auto;overflow:visible}
+    .frame{height:auto;overflow:visible;padding:26px clamp(18px,5vw,42px) 36px;min-height:auto}
+    .pager{display:none}
+    .mission{display:block}
+    .m-result{border-left:0;padding-left:0;margin-top:16px;border-top:1px solid var(--line);padding-top:16px}
+  }
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-rpo" viewBox="0 0 24 24"><path class="ic" d="M11 6 4 12l7 6"/><path class="ic" d="M20 6l-7 6 7 6"/></symbol>
+  <symbol id="i-rto" viewBox="0 0 24 24"><circle class="ic" cx="12" cy="14" r="7"/><path class="ic" d="M12 14V10"/><path class="ic" d="M10 3h4"/><path class="ic" d="M12 6V3"/><path class="ic" d="M18.5 8.5 20 7"/></symbol>
+  <symbol id="i-target" viewBox="0 0 24 24"><circle class="ic" cx="12" cy="12" r="8"/><circle class="ic" cx="12" cy="12" r="4"/><circle class="ic" cx="12" cy="12" r="1"/></symbol>
+  <symbol id="i-bolt" viewBox="0 0 24 24"><path class="ic" d="M13 3 4 14h6l-1 7 9-11h-6z"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><circle class="ic" cx="12" cy="12" r="9"/><path class="ic" d="M8 12l2.5 2.5L16 9"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path class="ic" d="M12 4l9 16H3z"/><path class="ic" d="M12 10v4"/><path class="ic" d="M12 17h.01"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><circle class="ic" cx="12" cy="12" r="9"/><path class="ic" d="M9 9l6 6M15 9l-6 6"/></symbol>
+</svg>
+
+<div class="progress"><span id="pbar"></span></div>
+
+<div class="wrapper">
+
+  <aside class="sidebar">
+    <div class="brand"><span><span>Learning artifact</span><strong>RTO and RPO</strong></span></div>
+    <div class="nav-title">The story</div>
+    <nav class="nav" id="nav" aria-label="Sections">
+      <a href="#f1" data-i="0" class="active"><span class="dot"></span><span><b>Concept</b><small>RTO and RPO concept</small></span></a>
+      <a href="#f2" data-i="1"><span class="dot"></span><span><b>Example</b><small>A small shop</small></span></a>
+      <a href="#f3" data-i="2"><span class="dot"></span><span><b>Activity</b><small>Run a recovery</small></span></a>
+    </nav>
+    <div class="side-foot">
+      <p class="note">Businesses, times, and tolerances are illustrative and simplified for learning purposes.</p>
+      <p class="sign">Designed by <strong>Alejandra</strong><br><a href="https://www.linkedin.com/in/apastorp/" target="_blank" rel="noopener">Connect on LinkedIn</a></p>
+    </div>
+  </aside>
+
+  <main>
+
+    <!-- FRAME 1: CONCEPT -->
+    <section class="frame active" id="f1">
+      <div class="finner">
+        <div class="eyebrow">01 · concept</div>
+        <h1>How much data can you afford to lose?</h1>
+        <p class="lead">Every recovery plan starts with two questions. The answers have names, and they pull in <b>opposite directions</b>.</p>
+
+        <div class="contrast">
+          <div class="block rpo">
+            <div class="top"></div>
+            <div class="hd"><svg><use href="#i-rpo"/></svg><span class="code">RPO</span></div>
+            <div class="full">Recovery Point Objective</div>
+            <div class="q">How much data can you afford to lose?</div>
+            <div class="rowline"><span class="lab">Measures</span><span class="val">Maximum data loss</span></div>
+            <div class="rowline"><span class="lab">Reads as</span><span class="val">A point in time, your last good backup</span></div>
+            <div class="rowline"><span class="lab">Looks</span><span class="val">Backward</span></div>
+            <div class="rowline"><span class="lab">Sets</span><span class="val">How often you back up</span></div>
+          </div>
+          <div class="block rto">
+            <div class="top"></div>
+            <div class="hd"><svg><use href="#i-rto"/></svg><span class="code">RTO</span></div>
+            <div class="full">Recovery Time Objective</div>
+            <div class="q">How long can the business run without its systems?</div>
+            <div class="rowline"><span class="lab">Measures</span><span class="val">Maximum downtime</span></div>
+            <div class="rowline"><span class="lab">Reads as</span><span class="val">A length of time, failure until recovery</span></div>
+            <div class="rowline"><span class="lab">Looks</span><span class="val">Forward</span></div>
+            <div class="rowline"><span class="lab">Sets</span><span class="val">How fast you must recover</span></div>
+          </div>
+        </div>
+
+        <p class="pull"><span class="a">RPO defines the last acceptable recovery point.</span> <span class="b">RTO defines the maximum acceptable recovery duration.</span></p>
+      </div>
+    </section>
+
+    <!-- FRAME 2: EXAMPLE -->
+    <section class="frame" id="f2">
+      <div class="finner">
+        <div class="eyebrow">02 · example</div>
+        <h1>Two numbers, one small shop.</h1>
+        <p class="lead">The same two questions, answered for a business where the stakes are low.</p>
+
+        <div class="story">
+          <p>Picture a one-chair barber shop. A wall of regulars, and a tablet by the mirror that holds the bookings and takes the card payments. Every night, when the shop locks up, the tablet copies the day to the cloud.</p>
+          <p class="beat">One afternoon at two, the tablet dies.</p>
+          <p>Two questions decide how bad this really is, and for this shop, both answers are forgiving.</p>
+        </div>
+
+        <div class="ex">
+          <div class="excard rpo">
+            <div class="cap"><svg><use href="#i-rpo"/></svg> RPO · data lost</div>
+            <div class="big">4 hours</div>
+            <p>Only the morning's bookings, taken since the shop opened, are gone — about four hours the owner can rebuild from memory and a stack of text messages. Losing that much is manageable, so the data target stays loose.</p>
+          </div>
+          <div class="excard rto">
+            <div class="cap"><svg><use href="#i-rto"/></svg> RTO · downtime</div>
+            <div class="big">4 hours</div>
+            <p>For the rest of the afternoon the shop runs on a paper notebook, and the tablet is working again by early evening. A few hours of disruption stings, but the shop absorbs it, so the downtime target stays loose too.</p>
+          </div>
+        </div>
+
+        <div class="extl">
+          <div class="mtl">
+            <div class="node"><div class="d" style="border-color:var(--safe)"></div><div class="t">Last night</div><div class="s">Backup saved</div></div>
+            <div class="seg rpo"></div>
+            <div class="node"><div class="d" style="border-color:var(--rto)"></div><div class="t">2:00 PM</div><div class="s">Tablet dies</div></div>
+            <div class="seg rto"></div>
+            <div class="node"><div class="d" style="border-color:var(--safe)"></div><div class="t">Early evening</div><div class="s">Tablet back</div></div>
+          </div>
+        </div>
+
+        <p class="exline">Small stakes, loose numbers. Put the same two questions to a hospital or a bank, and both shrink toward zero.</p>
+      </div>
+    </section>
+
+    <!-- FRAME 3: ACTIVITY -->
+    <section class="frame" id="f3">
+      <div class="finner">
+        <div class="eyebrow">03 · activity</div>
+        <h1>Now you set the numbers.</h1>
+        <p class="lead">Design a recovery, then run it, and see whether the recovery target fits the business.</p>
+
+        <div class="scenario">
+          <svg><use href="#i-bolt"/></svg>
+          <p><b>The situation.</b> A failure has just taken a business offline. Choose how much data it can lose and how long it can stay down, then run the recovery. Reach a protected outcome. You have <b>two attempts</b>.</p>
+        </div>
+
+        <div class="mission">
+          <div class="m-controls">
+            <div class="label">Choose the business</div>
+            <div class="mchips" id="bizGroup" role="group" aria-label="Choose a business">
+              <button class="chip" data-biz="coffee">Local retail shop</button>
+              <button class="chip" data-biz="accounting">Accounting firm</button>
+              <button class="chip" data-biz="hospital">Hospital</button>
+            </div>
+
+            <div class="sl rpo">
+              <div class="row"><span>Recovery Point Objective</span><span class="out" id="oRpo">15 minutes</span></div>
+              <div class="hint">How much data you accept losing.</div>
+              <input type="range" class="rpo" id="sRpo" min="0" max="4" value="0" aria-label="Recovery Point Objective">
+            </div>
+            <div class="sl rto">
+              <div class="row"><span>Recovery Time Objective</span><span class="out" id="oRto">15 minutes</span></div>
+              <div class="hint">How long you accept being down.</div>
+              <input type="range" class="rto" id="sRto" min="0" max="4" value="0" aria-label="Recovery Time Objective">
+            </div>
+
+            <div class="actions">
+              <button class="btn" id="runBtn" disabled>Run the recovery</button>
+              <button class="btn ghost" id="resetBtn" style="display:none">New mission</button>
+              <span class="tries" id="tries"></span>
+            </div>
+          </div>
+
+          <div class="m-result">
+            <div class="r-head">The outcome</div>
+            <div class="target" id="target"><svg><use href="#i-target"/></svg><span id="targetText"></span></div>
+            <div class="result-empty" id="resultEmpty">Pick a business above, set the two dials, then run the recovery. The result appears here.</div>
+            <div class="verdict" id="verdict" aria-live="polite">
+              <span class="st" id="vStatus"><svg id="vIcon"><use href="#i-check"/></svg><span id="vStatusText"></span></span>
+              <h3 id="vHead"></h3>
+              <p id="vBody"></p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- pager -->
+    <div class="pager">
+      <button class="pgbtn" id="pgPrev" disabled>&lsaquo;&nbsp; Back</button>
+      <span class="count" id="pgCount">01 / 03</span>
+      <button class="pgbtn primary" id="pgNext">Next &nbsp;&rsaquo;</button>
+    </div>
+
+  </main>
+</div>
+
+<script>
+  var reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+  var frames=[].slice.call(document.querySelectorAll('.frame'));
+  var navLinks=[].slice.call(document.querySelectorAll('#nav a'));
+  var pbar=document.getElementById('pbar');
+  var pgPrev=document.getElementById('pgPrev'),pgNext=document.getElementById('pgNext'),pgCount=document.getElementById('pgCount');
+  var total=frames.length, cur=0;
+
+  function pad(n){return n<10?'0'+n:''+n}
+
+  function show(i){
+    i=Math.max(0,Math.min(total-1,i));
+    frames[cur].classList.remove('active');
+    frames[i].classList.add('active');
+    frames[i].scrollTop=0;
+    navLinks.forEach(function(a,k){a.classList.toggle('active',k===i)});
+    pbar.style.width=((i+1)/total*100)+'%';
+    pgPrev.disabled=(i===0);
+    pgNext.disabled=(i===total-1);
+    pgCount.textContent=pad(i+1)+' / '+pad(total);
+    cur=i;
+  }
+
+  navLinks.forEach(function(a){
+    a.addEventListener('click',function(e){e.preventDefault();show(parseInt(this.dataset.i,10))});
+  });
+  pgPrev.addEventListener('click',function(){show(cur-1)});
+  pgNext.addEventListener('click',function(){show(cur+1)});
+  addEventListener('keydown',function(e){
+    if(e.key==='ArrowRight')show(cur+1);
+    else if(e.key==='ArrowLeft')show(cur-1);
+  });
+
+  /* ===== activity ===== */
+  var labels=["15 minutes","1 hour","4 hours","12 hours","24 hours"];
+  var profiles={
+    coffee:{name:'a local retail shop',target:'Up to 4 hours of data loss and downtime are tolerable here.',ok:function(r,t){return r<=2&&t<=2},near:function(r,t){return r<=3&&t<=3}},
+    accounting:{name:'an accounting firm',target:'Aim for data loss within an hour and downtime within a few hours. Lost transactions are expensive.',ok:function(r,t){return r<=1&&t<=2},near:function(r,t){return r<=2&&t<=3}},
+    hospital:{name:'a hospital',target:'Aim for near-zero on both. Patient records are life-critical.',ok:function(r,t){return r===0&&t===0},near:function(r,t){return r<=1&&t<=1}}
+  };
+  var copy={
+    coffee:{ok:['Recovery complete.','A low-cost recovery with daily backups is enough here. The money is well spent.'],
+      near:['Recovery is slow.','A full day of lost sales and a slow reopen is felt, even by a forgiving business. Tighten a little.'],
+      bad:['Recovery missed.','A full day dark and a full day of lost sales is more than even this shop should accept.']},
+    accounting:{ok:['Recovery complete.','Transactions are secured. Frequent backups with fast local recovery fit this firm.'],
+      near:['Revenue takes a hit.','Recreating hours of financial data is costly, and client trust is tested during the wait. Tighten both.'],
+      bad:['Recovery missed.','Losing whole days of transactions breaks audit trails and billing. This design fails the firm.']},
+    hospital:{ok:['Recovery complete.','This near-zero posture matches life-critical records. It relies on continuous replication and automated failover.'],
+      near:['Dangerous margin.','Losing up to an hour of data during patient intake is a real safety and compliance risk. Push both toward zero.'],
+      bad:['Recovery missed.','Life-critical systems are offline well past the limit. This architecture must be redesigned.']}
+  };
+
+  var biz=null,attempts=2,solved=false;
+  var sRpo=document.getElementById('sRpo'),sRto=document.getElementById('sRto');
+  var oRpo=document.getElementById('oRpo'),oRto=document.getElementById('oRto');
+  var runBtn=document.getElementById('runBtn'),resetBtn=document.getElementById('resetBtn');
+  var tries=document.getElementById('tries'),verdict=document.getElementById('verdict');
+  var targetBox=document.getElementById('target'),targetText=document.getElementById('targetText');
+  var resultEmpty=document.getElementById('resultEmpty');
+
+  function sync(){oRpo.textContent=labels[sRpo.value];oRto.textContent=labels[sRto.value]}
+  sRpo.addEventListener('input',sync);sRto.addEventListener('input',sync);
+
+  document.getElementById('bizGroup').addEventListener('click',function(e){
+    var b=e.target.closest('[data-biz]');if(!b)return;
+    [].forEach.call(this.children,function(c){c.classList.remove('on')});b.classList.add('on');
+    biz=b.dataset.biz;attempts=2;solved=false;
+    targetText.textContent='Target for '+profiles[biz].name+': '+profiles[biz].target;targetBox.classList.add('show');
+    resultEmpty.style.display='none';
+    runBtn.disabled=false;runBtn.textContent='Run the recovery';
+    resetBtn.style.display='none';verdict.classList.remove('show');
+    tries.innerHTML='Attempts left: <b>2</b>';
+  });
+
+  function showVerdict(kind,head,body){
+    var map={ok:['var(--safe)','#i-check'],near:['var(--gold)','#i-alert'],bad:['var(--crit)','#i-x']};
+    var labelmap={ok:'Protected',near:'At risk',bad:'Critical exposure'};
+    var c=map[kind];
+    document.getElementById('vStatusText').textContent=labelmap[kind];
+    document.getElementById('vStatus').style.color=c[0];
+    document.getElementById('vIcon').innerHTML='<use href="'+c[1]+'"/>';
+    document.getElementById('vHead').textContent=head;
+    document.getElementById('vBody').textContent=body;
+    verdict.style.borderLeftColor=c[0];verdict.classList.add('show');
+  }
+
+  runBtn.addEventListener('click',function(){
+    if(!biz||solved)return;
+    runBtn.disabled=true;runBtn.textContent='Running...';
+    var delay=reduce?0:650;
+    setTimeout(function(){
+      var r=parseInt(sRpo.value),t=parseInt(sRto.value),p=profiles[biz],cp=copy[biz];
+      attempts--;
+      if(p.ok(r,t)){
+        solved=true;showVerdict('ok',cp.ok[0],cp.ok[1]+' Solved with '+(attempts===1?'one attempt':'both attempts')+'.');
+        tries.innerHTML='<b>Mission complete.</b>';resetBtn.style.display='inline-flex';
+      } else if(attempts>0){
+        var k=p.near(r,t)?'near':'bad';showVerdict(k,cp[k][0],cp[k][1]+' One attempt left.');
+        tries.innerHTML='Attempts left: <b>1</b>';runBtn.disabled=false;runBtn.textContent='Run again';
+      } else {
+        var k2=p.near(r,t)?'near':'bad';showVerdict(k2,cp[k2][0],cp[k2][1]+' Out of attempts.');
+        tries.innerHTML='<b>Out of attempts.</b>';resetBtn.style.display='inline-flex';
+      }
+    },delay);
+  });
+
+  resetBtn.addEventListener('click',function(){
+    biz=null;attempts=2;solved=false;
+    [].forEach.call(document.querySelectorAll('#bizGroup .chip'),function(c){c.classList.remove('on')});
+    sRpo.value=0;sRto.value=0;sync();
+    targetBox.classList.remove('show');verdict.classList.remove('show');
+    resultEmpty.style.display='';
+    runBtn.disabled=true;runBtn.textContent='Run the recovery';resetBtn.style.display='none';tries.textContent='';
+  });
+
+  show(0);
+</script>
+</body>
+</html>
